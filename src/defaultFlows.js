@@ -13,7 +13,7 @@
  * (실제로 반품/교환 플로우가 치환 안 된 채 계속 400 이 났다).
  * 사용자가 만든 플로우는 이름이 달라 영향받지 않는다.
  */
-export const DEFAULT_FLOWS_VERSION = 3
+export const DEFAULT_FLOWS_VERSION = 4
 
 export const DEFAULT_FLOWS = [
   // ── BOS(관리자) ──────────────────────────────────────────────────────────────
@@ -402,6 +402,59 @@ export const DEFAULT_FLOWS = [
           save: { claimId: '$.row.claimIds.0' },
         },
         { api: '반품/교환 요청취소', bind: { orderId: '{{orderId}}', claimId: '{{claimId}}' } },
+      ],
+    },
+  },
+  {
+    // 반품 택배비(정책 C67)는 고객 부담이라 환불액에서 먼저 빠진다.
+    // orderItemIds = 반품 대상. 여기서는 라인 하나를 반품 대상으로 넣는다.
+    // reasonCode 를 DEFECTIVE 로 바꾸면 판매자 귀책이라 claimShippingFee 가 0 이 된다.
+    label: '주문 — 반품 택배비 확인 (환불 차감)',
+    data: {
+      name: '주문 — 반품 택배비 확인 (환불 차감)',
+      flow: [
+        { api: '내 주문 목록', save: { orderId: '$.rows.0.orderId' } },
+        {
+          api: '주문 상세',
+          bind: { orderId: '{{orderId}}' },
+          save: { orderItemId: '$.row.items.0.orderItemId' },
+        },
+        {
+          api: '추가결제 금액 확인',
+          bind: { orderId: '{{orderId}}' },
+          // ETC(기타)만 고객 부담 — 무료배송 주문이면 6,000원, 유상배송이면 3,000원.
+          values: { orderItemIds: ['{{orderItemId}}'], reasonCode: 'ETC' },
+          save: { claimShippingFee: '$.row.claimShippingFee', cardRefund: '$.row.cardRefund' },
+        },
+      ],
+    },
+  },
+  {
+    // 교환은 환불이 없어 택배비를 깎을 데가 없다 → 그대로 추가결제로 넘어간다.
+    // orderItemIds 를 비우면(=반품 대상 없음) 전 상품이 유지 상품이 되어
+    // additionalCharge 가 택배비와 같아진다. 그 금액을 그대로 결제에 태운다.
+    //
+    // 선행조건: 결제까지 끝난 주문이어야 한다(환불된 주문이면 금액이 안 맞는다).
+    // paymentKey 는 DEV- 우회다. 실 토스로 태우려면 '주문 — 실 PG 결제승인' 과 같은
+    // 방식으로 결제창에서 받은 키를 붙여넣는다.
+    label: '주문 — 교환 택배비 추가결제',
+    data: {
+      name: '주문 — 교환 택배비 추가결제',
+      flow: [
+        { api: '내 주문 목록', save: { orderId: '$.rows.0.orderId' } },
+        {
+          api: '추가결제 금액 확인',
+          bind: { orderId: '{{orderId}}' },
+          values: { orderItemIds: [], reasonCode: 'ETC' },
+          save: { additionalCharge: '$.row.additionalCharge' },
+        },
+        {
+          api: '추가결제 실행',
+          bind: { orderId: '{{orderId}}', amount: '{{additionalCharge}}' },
+          values: { paymentKey: 'DEV-{{orderId}}-fee' },
+        },
+        // 결제 이력에 ADDITIONAL 한 건이 더 쌓였는지 확인한다.
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
       ],
     },
   },

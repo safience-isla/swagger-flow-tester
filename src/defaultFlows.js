@@ -13,7 +13,7 @@
  * (실제로 반품/교환 플로우가 치환 안 된 채 계속 400 이 났다).
  * 사용자가 만든 플로우는 이름이 달라 영향받지 않는다.
  */
-export const DEFAULT_FLOWS_VERSION = 4
+export const DEFAULT_FLOWS_VERSION = 5
 
 export const DEFAULT_FLOWS = [
   // ── BOS(관리자) ──────────────────────────────────────────────────────────────
@@ -455,6 +455,113 @@ export const DEFAULT_FLOWS = [
         },
         // 결제 이력에 ADDITIONAL 한 건이 더 쌓였는지 확인한다.
         { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
+
+  // ── 쿠폰 ─────────────────────────────────────────────────────────────────────
+  // 쿠폰은 BOS(발행)와 앱(등록·사용)에 걸쳐 있어 한 플로우로 못 묶는다 — 모듈이
+  // 다르고 Authorization 도 따로다. 그래서 셋으로 나눠 두고, 코드 문자열만 사람이
+  // 옮긴다(실 PG paymentKey 를 손으로 옮기는 것과 같은 이유).
+  //   1) BOS 로 마스터쿠폰을 만들고 미배정 발행 → 개별쿠폰코드를 얻는다
+  //   2) 앱에서 그 코드를 등록하고 쿠폰함에 뜨는지 본다
+  //   3) 장바구니를 채운 뒤 쿠폰을 적용해 결제하고, 사용완료로 넘어가는지 본다
+  {
+    // 발행 응답은 { issued, issuedCount, maxIssueCount } 뿐이라 코드가 안 온다.
+    // 코드를 보려면 발급쿠폰 목록을 마스터쿠폰으로 걸러 읽어야 한다.
+    label: 'BOS — 쿠폰 등록→미배정 발행→코드 확인',
+    data: {
+      name: 'BOS — 쿠폰 등록→미배정 발행→코드 확인',
+      flow: [
+        {
+          api: '마스터쿠폰 등록',
+          // 금액형 5,000원. 최소구매가 0 이라 어떤 장바구니에도 붙고,
+          // 5,000원이면 100원 최소결제액 가드에도 안 걸린다.
+          // 기간은 넉넉히 잡는다 — 짧게 두면 다음 날 플로우가 만료로 죽는다.
+          values: {
+            name: 'flow-tester 테스트 쿠폰',
+            startAt: '2026-01-01T00:00:00.000Z',
+            endAt: '2027-12-31T23:59:59.000Z',
+            discountType: 'AMOUNT',
+            minPurchaseAmount: 0,
+            discountAmount: 5000,
+            maxIssueCount: 100,
+            services: ['SHOPPING_MALL'],
+          },
+          save: { masterCouponId: '$.row._id' },
+        },
+        {
+          api: '쿠폰 발행',
+          bind: { masterCouponId: '{{masterCouponId}}' },
+          // memberNos 를 비우고 quantity 만 줘야 미배정 발행이다(둘 다 주면 400).
+          values: { quantity: 1 },
+        },
+        // 여기 응답의 rows[0].code 가 다음 플로우에 손으로 옮길 16자리다.
+        {
+          api: '발급쿠폰 목록',
+          bind: { masterCouponId: '{{masterCouponId}}' },
+        },
+      ],
+    },
+  },
+  {
+    // code 는 일부러 비워둔다 — 위 플로우 결과에서 복사해 실행 중 입력창에 붙여넣는다.
+    // 등록 직후 쿠폰함 AVAILABLE 에 떠야 정상이다.
+    label: '쿠폰 — 코드 등록→쿠폰함 확인',
+    data: {
+      name: '쿠폰 — 코드 등록→쿠폰함 확인',
+      flow: [
+        { api: '쿠폰 코드 등록' },
+        { api: '내 쿠폰함', values: { tab: 'AVAILABLE' } },
+      ],
+    },
+  },
+  {
+    // 핵심 플로우. 선행조건: 위 두 플로우로 쿠폰이 내 계정에 등록돼 있어야 한다.
+    //
+    // 사용가능 조회는 파라미터가 없다 — 서버가 내 장바구니를 직접 읽어 금액을 잡는다.
+    // 그래서 담기 스텝이 반드시 앞에 와야 하고, 여기서 나온 issuedCouponId 를
+    // 체크아웃에 그대로 넘기면 선점까지 이어진다.
+    label: '쿠폰 — 담기→사용가능→쿠폰 적용 결제',
+    data: {
+      name: '쿠폰 — 담기→사용가능→쿠폰 적용 결제',
+      flow: [
+        { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
+        { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
+        // 지금 장바구니에 실제로 적용 가능한 쿠폰만 내려온다. 비어 있으면
+        // 최소구매가 미달이거나, 이미 선점됐거나, 적용 후 결제금액이 100원 미만이다.
+        {
+          api: '주문서 사용가능 쿠폰',
+          save: {
+            issuedCouponId: '$.rows.0.issuedCouponId',
+            expectedPayment: '$.rows.0.totalPaymentAmount',
+          },
+        },
+        {
+          api: '체크아웃 (주문 생성)',
+          bind: { issuedCouponId: '{{issuedCouponId}}' },
+          values: {
+            orderer: { name: '홍길동', phone: '01012345678' },
+            shippingAddress: {
+              recipientName: '홍길동',
+              recipientPhone: '01012345678',
+              address: '서울시 강남구 테헤란로 1',
+              zipCode: '06000',
+              request: '부재시 문앞',
+            },
+          },
+          // amount 가 위 expectedPayment 와 같아야 한다. 다르면 계산이 두 곳에서 갈린 것이다.
+          save: { orderId: '$.row.orderId', amount: '$.row.amount' },
+        },
+        {
+          api: '결제 승인',
+          bind: { orderId: '{{orderId}}', amount: '{{amount}}' },
+          values: { paymentKey: 'DEV-{{orderId}}' },
+        },
+        // couponDiscount 와 coupon 스냅샷이 채워져 있어야 한다.
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+        // 승인 시점에 사용 확정되므로 AVAILABLE 에서 빠지고 여기로 넘어와 있어야 한다.
+        { api: '내 쿠폰함', values: { tab: 'USED_OR_EXPIRED' } },
       ],
     },
   },

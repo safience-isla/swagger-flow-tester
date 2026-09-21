@@ -54,11 +54,14 @@ export default function RunPage({ onGoToFlow }) {
       let val = prev.body
       for (const part of parts) {
         if (val == null || typeof val !== 'object') return undefined
-        // 배열 필터 key[field=value] → 조건 맞는 첫 요소
-        const fm = part.match(/^(\w+)\[(\w+)=([^\]]+)\]$/)
+        // 배열 필터 key[field=value] → 조건 맞는 첫 요소.
+        // '#N' 을 붙이면 N 번째 매치(0-base) — 같은 조건에서 서로 다른 항목을
+        // 여러 개 집을 때 쓴다(예: ON_SALE 상품 3종을 각각 담기).
+        const fm = part.match(/^(\w+)\[(\w+)=([^\]#]+)(?:#(\d+))?\]$/)
         if (fm) {
           const arr = val[fm[1]]
-          val = Array.isArray(arr) ? arr.find(el => el && String(el[fm[2]]) === fm[3]) : undefined
+          const hits = Array.isArray(arr) ? arr.filter(el => el && String(el[fm[2]]) === fm[3]) : []
+          val = hits[Number(fm[4] ?? 0)]
         } else {
           val = val[part]
         }

@@ -77,3 +77,21 @@
   display: flex;
   gap: 8px;
 }
+
+/* ── 그룹 (이름의 " — " 앞부분으로 묶는다) ─────────────────────────────────── */
+.group { margin-bottom: 18px; }
+.group:last-child { margin-bottom: 0; }
+
+.group_head {
+  display: flex; align-items: center; gap: 7px;
+  width: 100%; padding: 6px 2px; margin-bottom: 10px;
+  background: none; border: none; border-bottom: 1px solid var(--border);
+  color: var(--text2); cursor: pointer; text-align: left;
+}
+.group_head:hover { color: var(--text); }
+
+.group_name { font-size: 13px; font-weight: 600; }
+.group_count {
+  font-size: 11px; font-family: var(--font-mono); color: var(--text3);
+  padding: 1px 6px; border-radius: 9px; background: var(--bg2);
+}

@@ -5,6 +5,10 @@
 //
 // 소셜 가입/로그인/연동/탈퇴/해제는 서버가 OAuth redirect-callback 을 소유하므로 플로우로
 // 자동화 불가 → 좌측 '소셜 로그인' 탭(SocialLoginPage)에서 실 OAuth 로 테스트한다.
+//
+// **앱(고객) 플로우만 둔다.** BOS 는 Swagger/Postman 으로 본다 — 여기서 관리자 토큰을
+// 섞으면 전역 Authorization 이 앱 토큰과 엎치락뒤치락해 원인 모를 401 이 난다.
+// BOS 선행작업이 필요한 플로우는 각 플로우 주석에 무엇을 미리 해둬야 하는지 적어 뒀다.
 /**
  * 기본 플로우 정의 버전. 올리면 다음 로드 때 같은 이름의 저장본을 덮어쓴다.
  *
@@ -13,147 +17,9 @@
  * (실제로 반품/교환 플로우가 치환 안 된 채 계속 400 이 났다).
  * 사용자가 만든 플로우는 이름이 달라 영향받지 않는다.
  */
-export const DEFAULT_FLOWS_VERSION = 5
+export const DEFAULT_FLOWS_VERSION = 8
 
 export const DEFAULT_FLOWS = [
-  // ── BOS(관리자) ──────────────────────────────────────────────────────────────
-  // 앱과 달리 BOS 는 로그인이 자동화된다 — dev 전용 서비스 계정 토큰 발급 API 가
-  // 이메일/휴대폰 인증과 OTP 를 건너뛰고 accessToken 을 바로 준다(운영에서는 404).
-  // 첫 스텝의 setAuth 로 BOS 모듈 전역 Authorization 이 세팅되므로, 이후 BOS 플로우는
-  // 로그인 스텝 없이 바로 돌릴 수 있다.
-  {
-    label: 'BOS — 로그인(서비스 계정)',
-    data: {
-      name: 'BOS — 로그인(서비스 계정)',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-      ],
-    },
-  },
-  {
-    label: 'BOS — 주문 목록→상세',
-    data: {
-      name: 'BOS — 주문 목록→상세',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-        { api: 'BOS 주문 목록', save: { orderId: '$.rows.0.orderId' } },
-        // 마스킹 해제로 원본 확인 — 개인정보 암복호가 정상인지 여기서 드러난다.
-        {
-          api: 'BOS 주문 상세',
-          bind: { orderId: '{{orderId}}' },
-          values: { maskSensitiveData: false },
-        },
-      ],
-    },
-  },
-  {
-    // 상태 상세 모달에 해당. statuses 로 여러 머신을 한 번에 바꾼다.
-    // 배열 순서대로 검증되므로 화면 순서(주문→배송→반품)로 넣는다.
-    label: 'BOS — 주문상품 상태 변경',
-    data: {
-      name: 'BOS — 주문상품 상태 변경',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-        { api: 'BOS 주문 목록', save: { orderId: '$.rows.0.orderId' } },
-        {
-          api: 'BOS 주문 상세',
-          bind: { orderId: '{{orderId}}' },
-          save: { orderItemId: '$.row.items.0.orderItemId' },
-        },
-        {
-          api: '주문상품 상태 변경',
-          bind: { orderId: '{{orderId}}' },
-          values: {
-            orderItemIds: ['{{orderItemId}}'],
-            statuses: [{ machine: 'SHIPPING', toValue: 'READY' }],
-          },
-        },
-      ],
-    },
-  },
-  {
-    label: 'BOS — 관리자 메모 CRUD',
-    data: {
-      name: 'BOS — 관리자 메모 CRUD',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-        { api: 'BOS 주문 목록', save: { orderId: '$.rows.0.orderId' } },
-        {
-          api: '관리자 메모 등록',
-          bind: { orderId: '{{orderId}}' },
-          values: { content: '플로우 테스트 메모' },
-          save: { memoId: '$.row.memoId' },
-        },
-        {
-          api: '관리자 메모 수정',
-          bind: { orderId: '{{orderId}}', memoId: '{{memoId}}' },
-          values: { content: '수정된 메모' },
-        },
-        { api: '관리자 메모 목록', bind: { orderId: '{{orderId}}' } },
-        {
-          api: '관리자 메모 삭제',
-          bind: { orderId: '{{orderId}}', memoId: '{{memoId}}' },
-        },
-      ],
-    },
-  },
-  {
-    // 송장이 없으면 CJ 를 부르지 않고 사유를 돌려준다(정상). 송장은 배송 편집으로 넣는다.
-    label: 'BOS — 배송 송장입력→상태갱신(CJ)',
-    data: {
-      name: 'BOS — 배송 송장입력→상태갱신(CJ)',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-        { api: 'BOS 주문 목록', save: { orderId: '$.rows.0.orderId' } },
-        {
-          api: 'BOS 주문 상세',
-          bind: { orderId: '{{orderId}}' },
-          save: { deliveryId: '$.row.deliveries.0.deliveryId' },
-        },
-        {
-          api: '배송/송장 편집',
-          bind: { orderId: '{{orderId}}', deliveryId: '{{deliveryId}}' },
-          values: { trackingNo: '000000000000' },
-        },
-        {
-          api: '배송상태 즉시 갱신 (CJ 조회)',
-          bind: { orderId: '{{orderId}}', deliveryId: '{{deliveryId}}' },
-        },
-      ],
-    },
-  },
-  {
-    label: 'BOS — 상품 목록→상세',
-    data: {
-      name: 'BOS — 상품 목록→상세',
-      flow: [
-        {
-          api: '[DEV] 서비스 계정 토큰 발급 (자동화용, 운영 제거 대상)',
-          setAuth: { Authorization: '$.row.accessToken' },
-        },
-        { api: '상품 목록 조회', save: { productId: '$.rows.0._id' } },
-        { api: '상품 상세 조회', bind: { productId: '{{productId}}' } },
-        { api: '카테고리 목록 조회' },
-      ],
-    },
-  },
-
-
   {
     // 인증 필요 → '소셜 로그인' 탭에서 로그인해 accessToken 확보 후 전역 Authorization 세팅.
     label: '장바구니',
@@ -175,7 +41,6 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
-
   // ── 회원번호(memberNo) 키 공유 테스트 ─────────────────────────────────────────
   // 공유는 '공유자 A'가 만들고 '수신자 B'가 수락하는 2인 시나리오다. 전역 Authorization 은
   // 소셜 로그인 1개뿐이라 한 플로우에 두 계정을 담을 수 없어 2개로 나눈다:
@@ -211,7 +76,6 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
-
   // ── 차량 등록 → 디지털 키 등록 → 공유 (순서대로 실행) ─────────────────────────
   // 로그인 상태에서 실행. 1 → 2 → 3 순으로 돌리면 등록·키·공유가 이어진다.
   {
@@ -258,22 +122,19 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
-
   // ── 앱: 주문/결제 ────────────────────────────────────────────────────────────
   // 체크아웃은 장바구니 내용을 그대로 주문으로 만든다(요청 본문에 items 없음).
   // 그래서 담기 → 체크아웃 순서가 필수다.
-  // 토스 paymentKey 는 결제창에서만 나와 자동화가 못 태운다 → dev 는 'DEV-' 접두 키를
-  // PG 호출 없이 승인한다(서버 DevPaymentClient, prod 에는 주입 안 됨).
-  // 체크아웃이 준 orderId 를 그대로 결제에 넘기므로, 목록 첫 건을 집어오던 때와 달리
-  // 방금 만든 주문을 확실히 결제한다.
+  // 결제는 실 PG(토스)로만 태운다. DEV- 접두 키로 PG 없이 승인하던 플로우는 제거했다 —
+  // 자동 승인이 실결제로 태울 주문을 먼저 먹어버려서, 정작 실결제 검증이 안 됐다.
   //
   // 구매확정은 여기 없다. 배송완료(shippingState=DELIVERED) 라인만 확정할 수 있는데
   // 결제 직후는 상품준비중이고, 배송완료로 넘기는 건 BOS(관리자 인증) 몫이라
   // 앱 플로우 안에서 이어붙일 수 없다. 아래 '구매확정' 플로우를 따로 쓴다.
   {
-    // 토스 실결제 테스트용 — 결제를 하지 않고 '결제 대기' 주문만 남긴다.
-    // 아래 '담기→체크아웃→결제' 는 DEV- 우회로 바로 결제해버려서 실결제로 태울 주문이 없다.
-    // 이걸 돌린 뒤 /flow-tester/toss-test.html 에서 '미결제 주문 불러오기' 를 누르면 이어진다.
+    // 실결제 테스트의 출발점 — 결제를 하지 않고 '결제 대기' 주문만 남긴다.
+    // 이걸 돌린 뒤 /flow-tester/toss-test.html 에서 '미결제 주문 불러오기' 를 누르거나,
+    // 아래 '실 PG 결제승인' 플로우로 이어간다.
     label: '주문 — 담기→체크아웃 (결제 대기)',
     data: {
       name: '주문 — 담기→체크아웃 (결제 대기)',
@@ -299,44 +160,12 @@ export const DEFAULT_FLOWS = [
     },
   },
   {
-    label: '주문 — 담기→체크아웃→결제',
-    data: {
-      name: '주문 — 담기→체크아웃→결제',
-      flow: [
-        { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
-        { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
-        { api: '장바구니 조회' },
-        // orderer/shippingAddress 는 중첩 객체라 값을 미리 채워둔다. 주소만 바꿔 쓰면 된다.
-        {
-          api: '체크아웃 (주문 생성)',
-          values: {
-            orderer: { name: '홍길동', phone: '01012345678' },
-            shippingAddress: {
-              recipientName: '홍길동',
-              recipientPhone: '01012345678',
-              address: '서울시 강남구 테헤란로 1',
-              zipCode: '06000',
-              request: '부재시 문앞',
-            },
-          },
-          save: { orderId: '$.row.orderId', amount: '$.row.amount' },
-        },
-        {
-          api: '결제 승인',
-          bind: { orderId: '{{orderId}}', amount: '{{amount}}' },
-          values: { paymentKey: 'DEV-{{orderId}}' },
-        },
-        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
-      ],
-    },
-  },
-  {
     // 실 PG(토스) 로 태울 때 쓰는 플로우. DEV- 우회가 아니라 진짜 승인이다.
     //
     // paymentKey 는 결제창에서 사람이 카드를 넣어야 발급되므로 자동화가 못 만든다.
     // 게다가 토스는 paymentKey+orderId+amount 를 묶어 검증해서, 미리 받아둔 키를
     // 새 주문에 쓸 수 없다. 그래서 순서가 이렇게 된다:
-    //   1) '주문 — 담기→체크아웃→결제' 로 주문을 만들고 orderId/amount 를 확인
+    //   1) '주문 — 담기→체크아웃 (결제 대기)' 로 주문을 만들고 orderId/amount 를 확인
     //   2) 결제위젯을 그 orderId/amount 로 열어 결제 → 리다이렉트 URL 에서 paymentKey 획득
     //   3) 이 플로우를 돌리면서 결제 승인 스텝의 paymentKey 에 그 값을 붙여넣는다
     // amount 는 목록에서 집어오므로 손댈 필요 없다.
@@ -458,52 +287,6 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
-
-  // ── 쿠폰 ─────────────────────────────────────────────────────────────────────
-  // 쿠폰은 BOS(발행)와 앱(등록·사용)에 걸쳐 있어 한 플로우로 못 묶는다 — 모듈이
-  // 다르고 Authorization 도 따로다. 그래서 셋으로 나눠 두고, 코드 문자열만 사람이
-  // 옮긴다(실 PG paymentKey 를 손으로 옮기는 것과 같은 이유).
-  //   1) BOS 로 마스터쿠폰을 만들고 미배정 발행 → 개별쿠폰코드를 얻는다
-  //   2) 앱에서 그 코드를 등록하고 쿠폰함에 뜨는지 본다
-  //   3) 장바구니를 채운 뒤 쿠폰을 적용해 결제하고, 사용완료로 넘어가는지 본다
-  {
-    // 발행 응답은 { issued, issuedCount, maxIssueCount } 뿐이라 코드가 안 온다.
-    // 코드를 보려면 발급쿠폰 목록을 마스터쿠폰으로 걸러 읽어야 한다.
-    label: 'BOS — 쿠폰 등록→미배정 발행→코드 확인',
-    data: {
-      name: 'BOS — 쿠폰 등록→미배정 발행→코드 확인',
-      flow: [
-        {
-          api: '마스터쿠폰 등록',
-          // 금액형 5,000원. 최소구매가 0 이라 어떤 장바구니에도 붙고,
-          // 5,000원이면 100원 최소결제액 가드에도 안 걸린다.
-          // 기간은 넉넉히 잡는다 — 짧게 두면 다음 날 플로우가 만료로 죽는다.
-          values: {
-            name: 'flow-tester 테스트 쿠폰',
-            startAt: '2026-01-01T00:00:00.000Z',
-            endAt: '2027-12-31T23:59:59.000Z',
-            discountType: 'AMOUNT',
-            minPurchaseAmount: 0,
-            discountAmount: 5000,
-            maxIssueCount: 100,
-            services: ['SHOPPING_MALL'],
-          },
-          save: { masterCouponId: '$.row._id' },
-        },
-        {
-          api: '쿠폰 발행',
-          bind: { masterCouponId: '{{masterCouponId}}' },
-          // memberNos 를 비우고 quantity 만 줘야 미배정 발행이다(둘 다 주면 400).
-          values: { quantity: 1 },
-        },
-        // 여기 응답의 rows[0].code 가 다음 플로우에 손으로 옮길 16자리다.
-        {
-          api: '발급쿠폰 목록',
-          bind: { masterCouponId: '{{masterCouponId}}' },
-        },
-      ],
-    },
-  },
   {
     // code 는 일부러 비워둔다 — 위 플로우 결과에서 복사해 실행 중 입력창에 붙여넣는다.
     // 등록 직후 쿠폰함 AVAILABLE 에 떠야 정상이다.
@@ -516,20 +299,80 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
+  // 실 토스로 태우는 경로. 체크아웃까지만 하고 **결제 대기 상태로 멈춘다**.
+  //
+  //   1) 이 플로우 실행 → 쿠폰이 적용된 ORDER_RECEIVED 주문이 하나 생긴다
+  //   2) /flow-tester/toss-test.html 에서 [불러오기] → 위젯 → 실제 결제
+  //      위젯 금액은 주문의 totalPaymentAmount(= 할인 후)라, "결제창 금액 = DB 금액 =
+  //      PG 검증 금액" 이 실제로 맞는지 여기서 처음 확인된다
+  //   3) 돌아온 paymentKey 로 승인까지 그 화면에서 끝난다
+  //   4) 사용 확정을 보려면 '쿠폰 — 코드 등록→쿠폰함 확인' 의 쿠폰함을 USED 탭으로 본다
+  //
+  // ⚠️ 할인 후 금액이 100원 미만이면 서버가 막는다(토스 카드 최소금액). 5,000원짜리
+  // 테스트 쿠폰이면 장바구니가 5,100원 이상이어야 한다.
   {
-    // 핵심 플로우. 선행조건: 위 두 플로우로 쿠폰이 내 계정에 등록돼 있어야 한다.
-    //
-    // 사용가능 조회는 파라미터가 없다 — 서버가 내 장바구니를 직접 읽어 금액을 잡는다.
-    // 그래서 담기 스텝이 반드시 앞에 와야 하고, 여기서 나온 issuedCouponId 를
-    // 체크아웃에 그대로 넘기면 선점까지 이어진다.
-    label: '쿠폰 — 담기→사용가능→쿠폰 적용 결제',
+    label: '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)',
     data: {
-      name: '쿠폰 — 담기→사용가능→쿠폰 적용 결제',
+      name: '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)',
       flow: [
-        { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
+        // code 는 비워둔다 — 실행 중 입력창에 붙여넣는다.
+        { api: '쿠폰 코드 등록' },
+        {
+          api: '고객 상품 목록 조회',
+          save: { productId: '$.rows[saleStatus=ON_SALE]._id' },
+        },
+        { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
+        {
+          api: '주문서 사용가능 쿠폰',
+          save: {
+            issuedCouponId: '$.rows.0.issuedCouponId',
+            expectedPayment: '$.rows.0.totalPaymentAmount',
+          },
+        },
+        {
+          api: '체크아웃 (주문 생성)',
+          bind: { issuedCouponId: '{{issuedCouponId}}' },
+          values: {
+            orderer: { name: '홍길동', phone: '01012345678' },
+            shippingAddress: {
+              recipientName: '홍길동',
+              recipientPhone: '01012345678',
+              address: '서울시 강남구 테헤란로 1',
+              zipCode: '06000',
+              request: '부재시 문앞',
+            },
+          },
+          // amount 가 위 expectedPayment 와 같아야 한다. 토스 위젯에 뜨는 금액도 이 값이다.
+          save: { orderId: '$.row.orderId', amount: '$.row.amount' },
+        },
+        // 여기서 멈춘다. 결제는 toss-test.html 에서.
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
+  // 핵심 플로우. BOS 없이 앱만으로 끝난다 — 쿠폰 코드를 실행 중에 손으로 넣는다.
+  //
+  // 코드는 BOS 발급쿠폰 목록(Swagger/Postman)에서 미배정 쿠폰의 code 를 복사해 온다.
+  // **한 번 쓴 코드는 재사용할 수 없으므로 회차마다 새 코드가 필요하다.**
+  //
+  // 사용가능 조회는 파라미터가 없다 — 서버가 내 장바구니를 직접 읽어 금액을 잡는다.
+  // 그래서 담기 스텝이 반드시 앞에 와야 하고, 여기서 나온 issuedCouponId 를
+  // 체크아웃에 그대로 넘기면 선점까지 이어진다.
+  {
+    label: '쿠폰 — 코드 등록→담기→쿠폰 적용 결제',
+    data: {
+      name: '쿠폰 — 코드 등록→담기→쿠폰 적용 결제',
+      flow: [
+        // code 는 비워둔다 — 실행 중 입력창에 붙여넣는다.
+        { api: '쿠폰 코드 등록' },
+        {
+          api: '고객 상품 목록 조회',
+          save: { productId: '$.rows[saleStatus=ON_SALE]._id' },
+        },
         { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
         // 지금 장바구니에 실제로 적용 가능한 쿠폰만 내려온다. 비어 있으면
-        // 최소구매가 미달이거나, 이미 선점됐거나, 적용 후 결제금액이 100원 미만이다.
+        // 최소구매가 미달이거나, 이미 선점됐거나, 적용 후 결제금액이 100원 미만이거나,
+        // 쿠폰의 적용서비스가 전부 삭제된 것이다.
         {
           api: '주문서 사용가능 쿠폰',
           save: {
@@ -558,14 +401,91 @@ export const DEFAULT_FLOWS = [
           bind: { orderId: '{{orderId}}', amount: '{{amount}}' },
           values: { paymentKey: 'DEV-{{orderId}}' },
         },
-        // couponDiscount 와 coupon 스냅샷이 채워져 있어야 한다.
+        // couponDiscount 와 coupon 스냅샷(사용일시 포함)이 채워져 있어야 한다.
         { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
         // 승인 시점에 사용 확정되므로 AVAILABLE 에서 빠지고 여기로 넘어와 있어야 한다.
         { api: '내 쿠폰함', values: { tab: 'USED_OR_EXPIRED' } },
       ],
     },
   },
-
+  // QA 주문 케이스 A. 세 건이 한 세트다:
+  //   A 쿠폰 O + 3종 → 이 플로우
+  //   B 쿠폰 X + 1종 → '주문 — 담기→체크아웃 (결제 대기)'
+  //   C 쿠폰 O + 1종 → '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)'
+  // C 의 목적인 쿠폰 단독 취소는 BOS 기능이라 앱 플로우에 못 넣는다 — 주문을 만든 뒤
+  // BOS 주문 상세에서 [쿠폰 취소] 를 누른다.
+  //
+  // 쿠폰이 배송비까지 먹어 0원이 되는 케이스는 만들 수 없다. 할인 후 결제금액이
+  // 100원 미만이면 서버가 쿠폰을 사용가능 목록에서 빼고 체크아웃에서도 거부한다
+  // (2026-09-01 결정 · coupon-discount.util.ts MIN_PAYMENT_AMOUNT).
+  //
+  // 복수 상품 + 쿠폰 조합. 한 건짜리로는 안 드러나는 것들을 여기서 본다 —
+  // 상품금액 합산, 무료배송 임계(2만원) 판정, 할인이 라인 하나가 아니라 주문 전체에
+  // 붙는지, 그리고 결제창 금액이 그 합계와 맞는지.
+  //
+  // 상품은 ON_SALE 세 건을 목록에서 각각 집는다(#0·#1·#2). 인덱스(rows.0)로 집으면
+  // 목록이 createdAt DESC 라 판매종료 상품이 새로 생기는 순간 깨진다.
+  // 세 건의 단가가 서로 다른 것이 테스트 의도라, 돌린 뒤 주문 상세의 items 단가가
+  // 실제로 다른지 한 번 보고 같으면 BOS 에서 상품 가격을 손본다.
+  //
+  // 실 토스로 태우는 경로 — 체크아웃까지만 하고 결제 대기로 멈춘다.
+  //   1) 이 플로우 실행 → 쿠폰이 적용된 3종 주문이 하나 생긴다
+  //   2) /flow-tester/toss-test.html 에서 [불러오기] → 위젯 → 실제 결제 → 승인
+  //
+  // 쿠폰 코드는 비워둔다 — BOS 발급쿠폰 목록에서 미배정 코드를 복사해 실행 중에 넣는다.
+  // 한 번 쓴 코드는 재사용 불가라 회차마다 새 코드가 필요하다.
+  {
+    label: '주문 — A) 3종 상품 + 쿠폰 체크아웃 (실 PG 대기)',
+    data: {
+      name: '주문 — A) 3종 상품 + 쿠폰 체크아웃 (실 PG 대기)',
+      flow: [
+        { api: '쿠폰 코드 등록' },
+        // 이전 회차에서 결제까지 안 간 잔여 항목이 남아 있으면 3종이 아니게 된다.
+        // 결제 승인이 장바구니를 비우므로, 멈추는 플로우인 이쪽이 먼저 비운다.
+        { api: '장바구니 전체 삭제' },
+        {
+          api: '고객 상품 목록 조회',
+          save: {
+            productId1: '$.rows[saleStatus=ON_SALE#0]._id',
+            productId2: '$.rows[saleStatus=ON_SALE#1]._id',
+            productId3: '$.rows[saleStatus=ON_SALE#2]._id',
+          },
+        },
+        { api: '장바구니 담기', bind: { productId: '{{productId1}}' }, values: { quantity: 1 } },
+        { api: '장바구니 담기', bind: { productId: '{{productId2}}' }, values: { quantity: 1 } },
+        { api: '장바구니 담기', bind: { productId: '{{productId3}}' }, values: { quantity: 1 } },
+        // 3종이 다 들어갔는지 여기서 눈으로 확인한다. 2건이면 위 목록에 ON_SALE 이
+        // 세 건 미만이라는 뜻이라 뒤 스텝이 productId 미치환으로 400 이 난다.
+        { api: '장바구니 조회' },
+        // 서버가 장바구니를 직접 읽어 금액을 잡는다 — 담기가 반드시 앞에 와야 한다.
+        {
+          api: '주문서 사용가능 쿠폰',
+          save: {
+            issuedCouponId: '$.rows.0.issuedCouponId',
+            expectedPayment: '$.rows.0.totalPaymentAmount',
+          },
+        },
+        {
+          api: '체크아웃 (주문 생성)',
+          bind: { issuedCouponId: '{{issuedCouponId}}' },
+          values: {
+            orderer: { name: '홍길동', phone: '01012345678' },
+            shippingAddress: {
+              recipientName: '홍길동',
+              recipientPhone: '01012345678',
+              address: '서울시 강남구 테헤란로 1',
+              zipCode: '06000',
+              request: '부재시 문앞',
+            },
+          },
+          // amount 가 위 expectedPayment 와 같아야 한다. 토스 위젯에 뜨는 금액도 이 값이다.
+          save: { orderId: '$.row.orderId', amount: '$.row.amount' },
+        },
+        // items 3줄 + couponDiscount + deliveryFee 를 확인한다. 여기서 멈춘다.
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
   // ── 앱: 조회 전용 ────────────────────────────────────────────────────────────
   {
     label: '상품 탐색',

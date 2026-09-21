@@ -3,16 +3,51 @@ import { useStore } from '../store'
 import { Button, MethodBadge } from './ui'
 import styles from './SavedFlows.module.css'
 
+// 이름의 " — " 앞부분을 그룹으로 쓴다. 기본 플로우가 이미 'BOS — ', '주문 — ' 로
+// 접두사를 달고 있어서, 별도 필드 없이 저장본·사용자 플로우 모두 같은 규칙으로 묶인다.
+const GROUP_SEP = ' — '
+const UNGROUPED = '기타'
+
+function groupOf(name) {
+  const i = (name ?? '').indexOf(GROUP_SEP)
+  return i > 0 ? name.slice(0, i) : UNGROUPED
+}
+
+function groupFlows(flows) {
+  const map = new Map()
+  for (const f of flows) {
+    const g = groupOf(f.name)
+    if (!map.has(g)) map.set(g, [])
+    map.get(g).push(f)
+  }
+  // '기타' 는 항상 마지막. 나머지는 저장 순서(= 기본 플로우 정의 순서)를 유지한다.
+  return [...map.entries()].sort(([a], [b]) =>
+    a === UNGROUPED ? 1 : b === UNGROUPED ? -1 : 0,
+  )
+}
+
 export default function SavedFlows({ onLoad, onRun }) {
   const { savedFlows, deleteSavedFlow, duplicateFlow, getApiById } = useStore()
   const [expandedId, setExpandedId] = useState(null)
+  const [collapsed, setCollapsed] = useState(() => new Set())
+  const groups = groupFlows(savedFlows)
+
+  const toggleGroup = g =>
+    setCollapsed(prev => {
+      const next = new Set(prev)
+      if (next.has(g)) next.delete(g)
+      else next.add(g)
+      return next
+    })
 
   return (
     <div className={styles.page}>
       <div className={styles.topbar}>
         <div>
           <div className={styles.title}>저장된 플로우</div>
-          <div className={styles.sub}>{savedFlows.length}개 저장됨</div>
+          <div className={styles.sub}>
+            {savedFlows.length}개 저장됨 · {groups.length}개 그룹
+          </div>
         </div>
       </div>
 
@@ -24,8 +59,20 @@ export default function SavedFlows({ onLoad, onRun }) {
             <span>플로우 빌더에서 저장하세요</span>
           </div>
         ) : (
+          groups.map(([group, flows]) => (
+            <section key={group} className={styles.group}>
+              <button
+                type="button"
+                className={styles.group_head}
+                onClick={() => toggleGroup(group)}
+              >
+                <ChevronIcon open={!collapsed.has(group)} />
+                <span className={styles.group_name}>{group}</span>
+                <span className={styles.group_count}>{flows.length}</span>
+              </button>
+              {!collapsed.has(group) && (
           <div className={styles.grid}>
-            {savedFlows.map(flow => (
+            {flows.map(flow => (
               <div key={flow.id} className={styles.card} onClick={() => onLoad(flow)}>
                 <div className={styles.card_body}>
                   <div className={styles.card_name}>{flow.name}</div>
@@ -62,9 +109,28 @@ export default function SavedFlows({ onLoad, onRun }) {
               </div>
             ))}
           </div>
+              )}
+            </section>
+          ))
         )}
       </div>
     </div>
+  )
+}
+
+function ChevronIcon({ open }) {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s' }}
+    >
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
   )
 }
 

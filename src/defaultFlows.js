@@ -17,7 +17,7 @@
  * (실제로 반품/교환 플로우가 치환 안 된 채 계속 400 이 났다).
  * 사용자가 만든 플로우는 이름이 달라 영향받지 않는다.
  */
-export const DEFAULT_FLOWS_VERSION = 8
+export const DEFAULT_FLOWS_VERSION = 9
 
 export const DEFAULT_FLOWS = [
   {
@@ -139,6 +139,9 @@ export const DEFAULT_FLOWS = [
     data: {
       name: '주문 — 담기→체크아웃 (결제 대기)',
       flow: [
+        // 체크아웃은 장바구니 전체를 주문으로 만든다. 이전 회차가 결제까지 안 갔으면
+        // 그 항목이 남아 '단일 상품' 이 아니게 된다 — 비우고 시작한다.
+        { api: '장바구니 전체 삭제' },
         { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
         { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
         {
@@ -317,6 +320,9 @@ export const DEFAULT_FLOWS = [
       flow: [
         // code 는 비워둔다 — 실행 중 입력창에 붙여넣는다.
         { api: '쿠폰 코드 등록' },
+        // 체크아웃은 장바구니 전체를 주문으로 만든다. 이전 회차가 결제까지 안 갔으면
+        // 그 항목이 남아 '단일 상품' 이 아니게 된다 — 비우고 시작한다.
+        { api: '장바구니 전체 삭제' },
         {
           api: '고객 상품 목록 조회',
           save: { productId: '$.rows[saleStatus=ON_SALE]._id' },
@@ -365,6 +371,9 @@ export const DEFAULT_FLOWS = [
       flow: [
         // code 는 비워둔다 — 실행 중 입력창에 붙여넣는다.
         { api: '쿠폰 코드 등록' },
+        // 체크아웃은 장바구니 전체를 주문으로 만든다. 이전 회차가 결제까지 안 갔으면
+        // 그 항목이 남아 '단일 상품' 이 아니게 된다 — 비우고 시작한다.
+        { api: '장바구니 전체 삭제' },
         {
           api: '고객 상품 목록 조회',
           save: { productId: '$.rows[saleStatus=ON_SALE]._id' },

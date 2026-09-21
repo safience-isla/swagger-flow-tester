@@ -3,11 +3,20 @@ import { useStore } from '../store'
 import styles from './SocialLoginPage.module.css'
 
 // 서버가 OAuth 핸드셰이크 전체를 소유(redirect-callback). 이 페이지는 '개시'만 한다:
-// state 발급 → 브라우저를 provider 개시 URL 로 이동 → 실 로그인 → 서버가 APP_DEEPLINK_BASE
-// (oauth-result.html)로 redirect. 착지 페이지에서 memberNo/accessToken/isNewUser 확인.
+// state 발급 → 브라우저를 provider 개시 URL 로 이동 → 실 로그인 → 서버가 복귀 주소
+// (oauth-result.html)로 redirect.
+//
+// 콜백은 세션을 발급하지 않는다 — pId·oauthAccessToken·isAlreadySignUp 만 넘어오고,
+// 착지 페이지가 sign-in-social 을 호출해 토큰을 만든다. 그래서 가입 정보(푸시토큰·앱버전·
+// 약관)는 state 가 아니라 아래 SIGNUP_KEY 로 넘겨 착지 페이지가 집어 쓰게 한다.
+//
 // flow-tester 는 dev API 도메인(/flow-tester)에서 서빙 → origin 이 곧 API 호스트(same-origin).
 const API = typeof window !== 'undefined' ? window.location.origin : ''
 const V5 = '/api/v5/app'
+// OAuth 라우트는 oauth 가 첫 세그먼트다(/oauth/api/v5/app/...). 앱 API(/api/v5/app/...)와 다르다.
+const OAUTH = `/oauth${V5}`
+// 착지 페이지가 sign-in-social 에 실을 가입 정보를 넘기는 자리(같은 origin).
+const SIGNUP_KEY = 'ft:socialSignUp'
 const PROVIDERS = ['kakao', 'naver', 'google', 'apple']
 
 async function post(path, body, token) {
@@ -32,7 +41,7 @@ function openOAuthPopup() {
   return window.open('about:blank', '_blank', 'width=520,height=760')
 }
 function launch(provider, state, win) {
-  const url = `${API}${V5}/oauth/providers/${provider}?state=${encodeURIComponent(state)}`
+  const url = `${API}${OAUTH}/providers/${provider}?state=${encodeURIComponent(state)}`
   if (win && !win.closed) win.location.href = url
   else window.open(url, '_blank') // 팝업이 차단된 경우 폴백(차단되면 사용자가 허용해야 함)
 }
@@ -76,7 +85,11 @@ export default function SocialLoginPage() {
         agreementIds = (terms.rows || []).map((t) => t._id).filter(Boolean)
         push(`약관 ${agreementIds.length}건 동의`)
       }
-      const r = await post(`${V5}/oauth/state/auth`, { pushToken, appVersion, agreementIds })
+      // state 는 mode/nonce/iat 만 담는다. 가입 정보는 착지 페이지가 쓰도록 남긴다.
+      try {
+        localStorage.setItem(SIGNUP_KEY, JSON.stringify({ pushToken, appVersion, agreementIds }))
+      } catch { /* 사파리 프라이빗 등 — 착지 페이지가 기본값으로 진행한다 */ }
+      const r = await post(`${OAUTH}/state/auth`)
       const state = r.json?.row?.state
       if (r.status !== 200 || !state) {
         win?.close()
@@ -98,7 +111,7 @@ export default function SocialLoginPage() {
     const win = openOAuthPopup() // 클릭 제스처 내 동기 오픈(팝업 차단 회피)
     try {
       const body = mode === 'withdraw' ? { mode, reason } : { mode }
-      const r = await post(`${V5}/oauth/state/session`, body, token)
+      const r = await post(`${OAUTH}/state/session`, body, token)
       const state = r.json?.row?.state
       if (r.status !== 200 || !state) {
         win?.close()

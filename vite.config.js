@@ -15,6 +15,8 @@ export default defineConfig(({ command }) => ({
     strictPort: true,
     proxy: {
       '/api': { target: API_TARGET, changeOrigin: true },
+      // OAuth 라우트는 oauth 가 첫 세그먼트라 /api 프록시에 안 걸린다.
+      '/oauth': { target: API_TARGET, changeOrigin: true },
     },
   },
 }))

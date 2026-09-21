@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { resolveVars, normalizeUrl } from './envUtils'
 import { supabase } from './supabase'
-import { DEFAULT_FLOWS, DEFAULT_FLOWS_VERSION } from './defaultFlows'
+import { DEFAULT_FLOWS, DEFAULT_FLOWS_VERSION, RETIRED_FLOW_NAMES } from './defaultFlows'
 
 // ── Supabase sync helpers (fire-and-forget) ──────────────────────────────────
 function sbUpsertModule(m, cid) {
@@ -544,6 +544,13 @@ export const useStore = create(
           (typeof localStorage !== 'undefined' && localStorage.getItem('defaultFlowsVersion')) || 0
         )
         const stale = seededVersion < DEFAULT_FLOWS_VERSION
+        // 이름이 바뀐 플로우의 옛 저장본 제거. 덮어쓰기는 같은 이름만 잡으므로
+        // 이걸 안 하면 이름만 다른 같은 플로우가 목록에 둘 남는다.
+        if (stale) {
+          for (const f of get().savedFlows) {
+            if (RETIRED_FLOW_NAMES.includes(f.name)) get().deleteSavedFlow(f.id)
+          }
+        }
         const existing = new Set(get().savedFlows.map(f => f.name))
         const toSeed = stale ? DEFAULT_FLOWS : DEFAULT_FLOWS.filter(f => !existing.has(f.data.name))
         if (toSeed.length === 0) return

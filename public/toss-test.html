@@ -50,7 +50,7 @@
     <h2><span class="step">1</span> 미결제 주문 불러오기</h2>
     <p class="sub" style="margin-bottom:6px">
       결제 대기 상태(<code>ORDER_RECEIVED</code>)인 최근 주문을 찾아 채웁니다.<br />
-      없으면 flow-tester 의 <b>주문 — 담기→체크아웃 (결제 대기)</b> 플로우로 하나 만드세요.
+      없으면 flow-tester 의 <b>주문케이스</b> 그룹(A·B·C) 플로우로 하나 만드세요.
     </p>
     <button class="ghost" id="load">미결제 주문 불러오기</button>
 
@@ -170,7 +170,7 @@
       var rows = r.body.rows || [];
       var pending = rows.filter(function (o) { return o.representativeStatus === 'ORDER_RECEIVED'; });
       if (!pending.length) {
-        return say('m1', '결제 대기 주문이 없습니다. flow-tester 에서 "주문 — 담기→체크아웃 (결제 대기)" 또는 쿠폰까지 태우려면 "쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)" 를 먼저 실행하세요.', 'err');
+        return say('m1', '결제 대기 주문이 없습니다. flow-tester 의 "주문케이스" 그룹에서 A(쿠폰+3종)·B(1종)·C(쿠폰+1종) 중 하나를 먼저 실행하세요.', 'err');
       }
       var o = pending[0];
       $('orderId').value = o.orderId;

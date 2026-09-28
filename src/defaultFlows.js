@@ -28,7 +28,7 @@ export const RETIRED_FLOW_NAMES = [
   '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)',
 ]
 
-export const DEFAULT_FLOWS_VERSION = 10
+export const DEFAULT_FLOWS_VERSION = 11
 
 export const DEFAULT_FLOWS = [
   {
@@ -543,6 +543,28 @@ export const DEFAULT_FLOWS = [
         { api: '소비자 정보 변경' },
         { api: '푸시 수신 상태 수정' },
         { api: '소비자 세션 조회' },
+      ],
+    },
+  },
+  // ── 구 브링앤티 회원 이관 ─────────────────────────────────────────────────
+  // 이관은 "티켓 발급 → 소셜 가입에 티켓 첨부" 2단이고, 2단은 실 OAuth 라 플로우로
+  // 자동화할 수 없다. 그래서 여기 있는 건 1단(티켓 발급)뿐이다:
+  //   1) 아래 플로우를 실행해 ticket 을 받는다 (실행 중 입력창에 구서버 토큰을 넣는다)
+  //      · Mock 환경(LEGACY_API_BASE_URL 미설정)은 'MIGRATE_' 로 시작하면 이관 대상이다
+  //      · 경로 B(본인확인)는 NICE 표준창이라 브라우저가 필요하다 → /flow-tester/pass-test.html
+  //   2) '소셜 로그인' 탭의 migrationTicket 칸에 그 값을 넣고 가입/로그인
+  //   3) 착지 페이지에서 customer._id 가 구서버 _id 와 같으면 승계 성공
+  //
+  // ⚠️ 티켓은 10분·1회용이다. 발급하고 바로 2)로 넘어갈 것.
+  // 대상이 아니어도 같은 모양의 티켓이 나온다(이관 대상인지 응답으로 알 수 없게 한 설계).
+  // 그 티켓으로 가입하면 그냥 평소의 신규가입이 된다.
+  {
+    label: '이관 — 구서버 토큰으로 티켓 발급',
+    data: {
+      name: '이관 — 구서버 토큰으로 티켓 발급 (Mock: MIGRATE_ 접두사)',
+      flow: [
+        // legacyToken 은 비워 둔다 — 환경마다 값이 달라 실행 시 입력창에서 받는다.
+        { api: '이전 서비스 토큰으로 준비', save: { migrationTicket: '$.row.ticket' } },
       ],
     },
   },

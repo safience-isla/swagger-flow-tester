@@ -48,6 +48,10 @@ function launch(provider, state, win) {
 
 export default function SocialLoginPage() {
   const [pushToken, setPushToken] = useState('flow-tester')
+  // 구 회원 이관 티켓. 비워 두면 평소의 신규가입이다.
+  // 발급: 경로 A 는 '이관 — 구서버 토큰으로 티켓 발급' 플로우, 경로 B(본인확인)는
+  // /flow-tester/pass-test.html (표준창은 브라우저 플로우라 여기서 못 태운다).
+  const [migrationTicket, setMigrationTicket] = useState('')
   const [appVersion, setAppVersion] = useState('1.0.0')
   const [agreeAll, setAgreeAll] = useState(true)
   // 연동/탈퇴/해제용 accessToken. 소셜 로그인 브릿지가 module auth 에 반영한 토큰을 자동 프리필(원문, Bearer 제외).
@@ -87,7 +91,11 @@ export default function SocialLoginPage() {
       }
       // state 는 mode/nonce/iat 만 담는다. 가입 정보는 착지 페이지가 쓰도록 남긴다.
       try {
-        localStorage.setItem(SIGNUP_KEY, JSON.stringify({ pushToken, appVersion, agreementIds }))
+        localStorage.setItem(SIGNUP_KEY, JSON.stringify({
+          pushToken, appVersion, agreementIds,
+          // 빈 문자열을 실으면 서버가 '죽은 티켓' 으로 보고 가입을 막는다 — 없으면 아예 뺀다.
+          ...(migrationTicket.trim() ? { migrationTicket: migrationTicket.trim() } : {}),
+        }))
       } catch { /* 사파리 프라이빗 등 — 착지 페이지가 기본값으로 진행한다 */ }
       const r = await post(`${OAUTH}/state/auth`)
       const state = r.json?.row?.state
@@ -161,6 +169,19 @@ export default function SocialLoginPage() {
           <input type="checkbox" checked={agreeAll} onChange={(e) => setAgreeAll(e.target.checked)} />
           <span style={{ fontSize: 13 }}>약관 전체 동의 (GET /terms 전체 _id)</span>
         </label>
+        <div className={styles.row}>
+          <input
+            className={styles.in}
+            value={migrationTicket}
+            onChange={(e) => setMigrationTicket(e.target.value)}
+            placeholder="migrationTicket (구 회원 이관 — 비우면 평소 신규가입)"
+          />
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--text2, #8a8398)', margin: '6px 0 0', lineHeight: 1.6 }}>
+          티켓 발급 — 경로 A: <b>이관 — 구서버 토큰으로 티켓 발급</b> 플로우 /
+          경로 B(본인확인): <a href="/flow-tester/pass-test.html" target="_blank" rel="noreferrer">pass-test.html</a><br />
+          착지 페이지에서 <code>customer._id</code> 가 구서버 <code>_id</code> 와 같고 <b>로그인</b> 배지면 승계된 것입니다.
+        </p>
         <div className={styles.btnRow} style={{ marginTop: 12 }}>{snsBtns(authStart)}</div>
       </section>
 

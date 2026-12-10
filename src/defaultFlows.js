@@ -28,7 +28,7 @@ export const RETIRED_FLOW_NAMES = [
   '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)',
 ]
 
-export const DEFAULT_FLOWS_VERSION = 11
+export const DEFAULT_FLOWS_VERSION = 12
 
 export const DEFAULT_FLOWS = [
   {
@@ -217,6 +217,51 @@ export const DEFAULT_FLOWS = [
         },
         // items 3줄 + couponDiscount + deliveryFee 를 확인한다. 여기서 멈춘다.
         { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
+  // 주문서 결제금액 계산(quote) — 주문·재고·쿠폰 선점 없이 금액만 본다.
+  // 쿠폰 할인이 상품금액을 넘으면 배송비에서 마저 빠진다(C028). 이걸 보려면
+  // 상품금액 < 쿠폰액 < 상품금액+배송비 가 되게 2만원 미만 상품과 정액 쿠폰을 고른다.
+  // 쿠폰 코드는 실행 중 입력. 이미 쿠폰함에 있으면 등록 스텝은 409 로 넘어가도 된다.
+  {
+    label: '주문서 — 결제금액 계산 (장바구니 + 쿠폰)',
+    data: {
+      name: '주문서 — 결제금액 계산 (장바구니 + 쿠폰)',
+      flow: [
+        { api: '쿠폰 코드 등록' },
+        { api: '장바구니 전체 삭제' },
+        { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
+        { api: '장바구니 담기', bind: { productId: '{{productId}}' }, values: { quantity: 1 } },
+        // 쿠폰 없이 — deliveryFee·totalPaymentAmount 기준값
+        { api: '주문서 결제금액 계산' },
+        {
+          api: '주문서 사용가능 쿠폰',
+          save: { issuedCouponId: '$.rows.0.issuedCouponId', expectedPayment: '$.rows.0.totalPaymentAmount' },
+        },
+        // 쿠폰 적용 — totalPaymentAmount 가 위 expectedPayment 와 같아야 한다
+        { api: '주문서 결제금액 계산', bind: { issuedCouponId: '{{issuedCouponId}}' } },
+      ],
+    },
+  },
+  {
+    // 바로구매 — 장바구니를 건드리지 않고 items 로만 계산한다.
+    label: '주문서 — 결제금액 계산 (바로구매 + 쿠폰)',
+    data: {
+      name: '주문서 — 결제금액 계산 (바로구매 + 쿠폰)',
+      flow: [
+        { api: '고객 상품 목록 조회', save: { productId: '$.rows[saleStatus=ON_SALE]._id' } },
+        {
+          api: '주문서 사용가능 쿠폰',
+          values: { items: '{{productId}}:1' },
+          save: { issuedCouponId: '$.rows.0.issuedCouponId', expectedPayment: '$.rows.0.totalPaymentAmount' },
+        },
+        { api: '주문서 결제금액 계산', values: { items: [{ productId: '{{productId}}', quantity: 1 }] } },
+        {
+          api: '주문서 결제금액 계산',
+          bind: { issuedCouponId: '{{issuedCouponId}}' },
+          values: { items: [{ productId: '{{productId}}', quantity: 1 }] },
+        },
       ],
     },
   },

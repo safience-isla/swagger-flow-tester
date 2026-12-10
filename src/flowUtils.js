@@ -16,7 +16,12 @@ export function resolveTemplate(str, resolveBinding) {
  * resolveTemplate 만으로는 내부의 {stepN.path} 가 그대로 전송된다.
  */
 export function resolveTemplateDeep(v, resolveBinding) {
-  if (typeof v === 'string') return resolveTemplate(v, resolveBinding)
+  if (typeof v === 'string') {
+    // 값 전체가 변수 하나면 원래 타입 유지 — 숫자 필드(amount 등)가 문자열로 가면 서버 검증에 걸린다.
+    const whole = v.match(/^\{(step\d+\.[^}]+)\}$/)
+    if (whole) return resolveBinding(whole[1]) ?? ''
+    return resolveTemplate(v, resolveBinding)
+  }
   if (Array.isArray(v)) return v.map(x => resolveTemplateDeep(x, resolveBinding))
   if (v && typeof v === 'object') {
     return Object.fromEntries(

@@ -28,7 +28,7 @@ export const RETIRED_FLOW_NAMES = [
   '쿠폰 — 코드 등록→담기→쿠폰 적용 체크아웃 (실 PG 대기)',
 ]
 
-export const DEFAULT_FLOWS_VERSION = 12
+export const DEFAULT_FLOWS_VERSION = 13
 
 export const DEFAULT_FLOWS = [
   {
@@ -449,32 +449,93 @@ export const DEFAULT_FLOWS = [
       ],
     },
   },
+  // ── 반품·교환 추가결제 (추가결제가 끝나야 신청 접수) ──────────────────────────
+  // 금액 확인 → (DEV- 키로 결제 대체) → 신청에 additionalPayment 로 함께 보낸다.
+  // dev 시드: 내 주문 목록 최신순 rows.0=C(쿠폰 15,000) · rows.1=B(유상배송) · rows.2=A(무료배송).
+  // 한 번 신청한 라인은 다시 신청할 수 없다 — 다시 하려면 시드를 새로 넣는다.
   {
-    // 교환은 환불이 없어 택배비를 깎을 데가 없다 → 그대로 추가결제로 넘어간다.
-    // orderItemIds 를 비우면(=반품 대상 없음) 전 상품이 유지 상품이 되어
-    // additionalCharge 가 택배비와 같아진다. 그 금액을 그대로 결제에 태운다.
-    //
-    // 선행조건: 결제까지 끝난 주문이어야 한다(환불된 주문이면 금액이 안 맞는다).
-    // paymentKey 는 DEV- 우회다. 실 토스로 태우려면 '주문 — 실 PG 결제승인' 과 같은
-    // 방식으로 결제창에서 받은 키를 붙여넣는다.
+    // A(무료배송) 교환 · 고객귀책(ETC) → 왕복 6,000원.
     label: '주문 — 교환 택배비 추가결제',
     data: {
       name: '주문 — 교환 택배비 추가결제',
       flow: [
-        { api: '내 주문 목록', save: { orderId: '$.rows.0.orderId' } },
+        { api: '내 주문 목록', save: { orderId: '$.rows.2.orderId' } },
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' }, save: { orderItemId: '$.row.items.0.orderItemId' } },
         {
           api: '추가결제 금액 확인',
           bind: { orderId: '{{orderId}}' },
-          values: { orderItemIds: [], reasonCode: 'ETC' },
+          values: { resolutionType: 'EXCHANGE', reasonCode: 'ETC', items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }] },
           save: { additionalCharge: '$.row.additionalCharge' },
         },
         {
-          api: '추가결제 실행',
-          bind: { orderId: '{{orderId}}', amount: '{{additionalCharge}}' },
-          values: { paymentKey: 'DEV-{{orderId}}-fee' },
+          api: '반품/교환 신청',
+          bind: { orderId: '{{orderId}}' },
+          values: {
+            resolutionType: 'EXCHANGE',
+            reasonCode: 'ETC',
+            reasonText: '색상 변경 원함',
+            items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }],
+            additionalPayment: { paymentKey: 'DEV-{{orderId}}-EXC', amount: '{{additionalCharge}}' },
+          },
         },
-        // 결제 이력에 ADDITIONAL 한 건이 더 쌓였는지 확인한다.
+        // 결제 이력에 ADDITIONAL 6,000 이 신청 라인과 함께 남았는지 확인한다.
         { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
+  {
+    // C(상품 24,300 · 쿠폰 15,000 · 카드 9,300) 오션블루 반품 → 유지 15,800 > 카드 9,300 → 쿠폰 차액 6,500원.
+    label: '주문 — 반품 쿠폰 차액 추가결제',
+    data: {
+      name: '주문 — 반품 쿠폰 차액 추가결제',
+      flow: [
+        { api: '내 주문 목록', save: { orderId: '$.rows.0.orderId' } },
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' }, save: { orderItemId: '$.row.items.0.orderItemId' } },
+        {
+          api: '추가결제 금액 확인',
+          bind: { orderId: '{{orderId}}' },
+          values: { resolutionType: 'RETURN', reasonCode: 'DAMAGED', items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }] },
+          save: { additionalCharge: '$.row.additionalCharge' },
+        },
+        {
+          api: '반품/교환 신청',
+          bind: { orderId: '{{orderId}}' },
+          values: {
+            resolutionType: 'RETURN',
+            reasonCode: 'DAMAGED',
+            reasonText: '파손되어 도착',
+            items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }],
+            additionalPayment: { paymentKey: 'DEV-{{orderId}}-RET', amount: '{{additionalCharge}}' },
+          },
+        },
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' } },
+      ],
+    },
+  },
+  {
+    // B(유상배송) 교환 ETC → 3,000원인데 결제 없이 신청 → 마지막 스텝 400 이 정상.
+    // 실행 후 '주문 상세' 를 따로 돌려 상태가 배송완료 그대로인지 본다.
+    label: '주문 — 추가결제 없이 교환 신청 (400 확인)',
+    data: {
+      name: '주문 — 추가결제 없이 교환 신청 (400 확인)',
+      flow: [
+        { api: '내 주문 목록', save: { orderId: '$.rows.1.orderId' } },
+        { api: '주문 상세', bind: { orderId: '{{orderId}}' }, save: { orderItemId: '$.row.items.0.orderItemId' } },
+        {
+          api: '추가결제 금액 확인',
+          bind: { orderId: '{{orderId}}' },
+          values: { resolutionType: 'EXCHANGE', reasonCode: 'ETC', items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }] },
+        },
+        {
+          api: '반품/교환 신청',
+          bind: { orderId: '{{orderId}}' },
+          values: {
+            resolutionType: 'EXCHANGE',
+            reasonCode: 'ETC',
+            reasonText: '사이즈 교환',
+            items: [{ orderItemId: '{{orderItemId}}', quantity: 1 }],
+          },
+        },
       ],
     },
   },
